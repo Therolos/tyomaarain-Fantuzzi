@@ -3,7 +3,7 @@ import { getFirestore } from "firebase/firestore";
 import { getAuth } from "firebase/auth";
 
 const firebaseConfig = {
-  apiKey: "AIzaSyAp--be3wfi0aRtAsL9d9SIzuQjd95_3o",
+  apiKey: "AIzaSyAp--_be3wfi0aRtAsL9d9SIzuQjd95_3o",
   authDomain: "fantuzzi-44e4a.firebaseapp.com",
   projectId: "fantuzzi-44e4a",
   storageBucket: "fantuzzi-44e4a.firebasestorage.app",
