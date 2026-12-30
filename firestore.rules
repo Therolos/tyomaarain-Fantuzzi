@@ -1,0 +1,27 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Fantuzzi: sallitaan pääsy vain yhdelle Firebase Authentication -käyttäjälle.
+    function isOwner() {
+      return request.auth != null
+        && request.auth.uid == 'qBwLCaS0u5QFOaFM68Jb5uTOz4c2';
+    }
+
+    // Sovelluksen käyttämät työmääräimet.
+    match /tyomaaraimet/{documentId} {
+      allow read, write: if isOwner();
+    }
+
+    // Sovelluksen käyttämät asetukset (data ja konestatus).
+    match /asetukset/{documentId} {
+      allow read, write: if isOwner();
+    }
+
+    // Kaikki muut kokoelmat ja dokumentit suljetaan.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
