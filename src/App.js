@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from "react";
+import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { collection, doc, onSnapshot, setDoc, deleteDoc, getDoc } from "firebase/firestore";
-import { db } from "./firebase";
+import { auth, db } from "./firebase";
 
 const DEF_KONEET  = ["Fantuzzi RS45","Fantuzzi FCS80","Fantuzzi TFC","Liebherr LHM","Kalmar DRF","Muu kone"];
 const DEF_TEKIJAT = ["Jallu","Matti","Pekka","Juha","Ville"];
@@ -133,6 +134,68 @@ async function saveSettings(data) {
   try { await setDoc(doc(db,"asetukset","data"),data); } catch(e){console.error(e);}
 }
 
+// ── Login — yksi ylläpidetty käyttäjä, ei julkista rekisteröitymistä ───────────
+function LoginScreen() {
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setError("");
+    setBusy(true);
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), password);
+    } catch (err) {
+      console.error("Kirjautuminen epäonnistui:", err);
+      if (err.code === "auth/too-many-requests") {
+        setError("Liian monta yritystä. Yritä myöhemmin uudelleen.");
+      } else if (err.code === "auth/network-request-failed") {
+        setError("Verkkoyhteys epäonnistui. Tarkista yhteys ja yritä uudelleen.");
+      } else {
+        setError("Sähköposti tai salasana on väärin.");
+      }
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div style={{...R.root, minHeight:"100vh", display:"flex", flexDirection:"column", justifyContent:"center", padding:20, boxSizing:"border-box"}}>
+      <form onSubmit={handleSubmit} style={{...R.card, width:"100%", boxSizing:"border-box"}}>
+        <div style={{...R.logo, fontSize:22, marginBottom:4}}>⚙ FANTUZZI</div>
+        <div style={{...R.sub, marginBottom:24}}>Työmääräinjärjestelmä</div>
+        <div style={R.lbl}>SÄHKÖPOSTI</div>
+        <input
+          style={R.input}
+          type="email"
+          autoComplete="username"
+          placeholder="Sähköpostiosoite"
+          value={email}
+          onChange={e=>setEmail(e.target.value)}
+          required
+        />
+        <div style={R.lbl}>SALASANA</div>
+        <input
+          style={R.input}
+          type="password"
+          autoComplete="current-password"
+          placeholder="Salasana"
+          value={password}
+          onChange={e=>setPassword(e.target.value)}
+          required
+        />
+        {error&&<div role="alert" style={{color:"#dc2626",fontSize:12,margin:"4px 0 12px"}}>{error}</div>}
+        <button type="submit" disabled={busy||!email.trim()||!password}
+          style={{...R.pdfBtn, background:"#d97706",color:"#fff",border:"none",opacity:busy?0.65:1,marginTop:8}}>
+          {busy?"⏳ KIRJAUDUTAAN...":"KIRJAUDU SISÄÄN"}
+        </button>
+      </form>
+    </div>
+  );
+}
+
 // ── Root App ──────────────────────────────────────────────────────────────────
 export default function App() {
   const [view,    setView]    = useState("list");
@@ -145,29 +208,61 @@ export default function App() {
   const [filt,    setFilt]    = useState("active");
   const [prevView, setPrevView] = useState("list");
   const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(null);
+  const [authLoading, setAuthLoading] = useState(true);
+
+  // Kirjautumistila tarkistetaan ennen mitään Firestore-pyyntöjä.
+  useEffect(()=>{
+    const unsub=onAuthStateChanged(auth, currentUser=>{
+      setUser(currentUser);
+      setLoading(Boolean(currentUser));
+      setAuthLoading(false);
+    });
+    return ()=>unsub();
+  },[]);
 
   useEffect(()=>{
+    if (!user) {
+      setWoList([]);
+      setLoading(false);
+      return;
+    }
+    setWoList([]);
+    setLoading(true);
     const unsub=onSnapshot(collection(db,"tyomaaraimet"),snap=>{
       const data=snap.docs.map(d=>({...d.data(),id:d.id}));
       data.sort((a,b)=>new Date(b.luotu)-new Date(a.luotu));
       setWoList(data); setLoading(false);
     },err=>{console.error(err);setLoading(false);});
     return ()=>unsub();
-  },[]);
+  },[user]);
 
   useEffect(()=>{
+    if (!user) {
+      setKstat({});
+      return;
+    }
     const unsub=onSnapshot(doc(db,"asetukset","konestatus"),snap=>{
       if(snap.exists()) setKstat(snap.data());
-    });
+      else setKstat({});
+    },err=>console.error(err));
     return ()=>unsub();
-  },[]);
+  },[user]);
 
   useEffect(()=>{
+    if (!user) {
+      setKoneet(DEF_KONEET);
+      setTekijat(DEF_TEKIJAT);
+      return;
+    }
+    let active=true;
     loadSettings().then(s=>{
+      if (!active) return;
       if(s?.koneet) setKoneet(s.koneet);
       if(s?.tekijat) setTekijat(s.tekijat);
     });
-  },[]);
+    return ()=>{active=false;};
+  },[user]);
 
   const saveKoneetTekijat = async (k,t) => {
     setKoneet(k); setTekijat(t);
@@ -238,6 +333,14 @@ export default function App() {
 
   const totalH=woList.reduce((a,w)=>a+sumH(w),0);
 
+  if(authLoading) return(
+    <div style={{...R.root,display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh"}}>
+      <div style={{textAlign:"center",color:"#9ca3af"}}><div style={{fontSize:32,marginBottom:8}}>⚙</div><div>Tarkistetaan kirjautumista...</div></div>
+    </div>
+  );
+
+  if(!user) return <LoginScreen />;
+
   if(loading) return(
     <div style={{...R.root,display:"flex",alignItems:"center",justifyContent:"center",minHeight:"100vh"}}>
       <div style={{textAlign:"center",color:"#9ca3af"}}><div style={{fontSize:32,marginBottom:8}}>⚙</div><div>Ladataan...</div></div>
@@ -259,6 +362,7 @@ export default function App() {
             <Btn icon onClick={()=>setView("settings")}>⚙</Btn>
             <Btn icon onClick={()=>setView("arkisto")}>📦</Btn>
             <Btn primary onClick={()=>setView("new")}>+ UUSI</Btn>
+            <Btn onClick={()=>signOut(auth).catch(err=>console.error("Uloskirjautuminen epäonnistui:",err))}>↪ ULOS</Btn>
           </div>
         </div>
         <div style={{display:"flex",gap:6,flexWrap:"wrap",marginBottom:8}}>
