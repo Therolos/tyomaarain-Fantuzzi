@@ -149,12 +149,29 @@ function LoginScreen() {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
       console.error("Kirjautuminen epäonnistui:", err);
-      if (err.code === "auth/too-many-requests") {
-        setError("Liian monta yritystä. Yritä myöhemmin uudelleen.");
-      } else if (err.code === "auth/network-request-failed") {
-        setError("Verkkoyhteys epäonnistui. Tarkista yhteys ja yritä uudelleen.");
-      } else {
-        setError("Sähköposti tai salasana on väärin.");
+      switch (err.code) {
+        case "auth/too-many-requests":
+          setError("Liian monta yritystä. Odota hetki ennen uutta yritystä.");
+          break;
+        case "auth/network-request-failed":
+          setError("Verkkoyhteys epäonnistui. Tarkista yhteys ja yritä uudelleen.");
+          break;
+        case "auth/invalid-email":
+          setError("Sähköpostiosoite ei ole kelvollisessa muodossa.");
+          break;
+        case "auth/operation-not-allowed":
+          setError("Email/Password-kirjautuminen ei ole käytössä Firebase Authenticationissa.");
+          break;
+        case "auth/user-disabled":
+          setError("Tämä käyttäjätili on poistettu käytöstä Firebase Authenticationissa.");
+          break;
+        case "auth/invalid-credential":
+        case "auth/wrong-password":
+        case "auth/user-not-found":
+          setError("Tunnus tai salasana ei täsmää. Tarkista Users-listasta tilin sähköposti ja aseta sille uusi salasana.");
+          break;
+        default:
+          setError("Kirjautuminen epäonnistui. Virhekoodi: " + (err.code || "tuntematon") + ". Tarkista Firebase Authenticationin asetukset.");
       }
     } finally {
       setBusy(false);
